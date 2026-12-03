@@ -1960,7 +1960,60 @@ class pdf_eratosthene extends ModelePDFCommandes
 	{
 		// phpcs:enable
 		$showdetails = getDolGlobalInt('MAIN_GENERATE_DOCUMENTS_SHOW_FOOT_DETAILS', 0);
-		return pdf_pagefoot($pdf, $outputlangs, 'ORDER_FREE_TEXT', $this->emetteur, $this->marge_basse, $this->marge_gauche, $this->page_hauteur, $object, $showdetails, $hidefreetext, $this->page_largeur, $this->watermark);
+
+		// Le pied de page standard est généré SANS le texte libre : Dolibarr le place
+		// au-dessus des infos société, où il chevauche les sections du document.
+		$result = pdf_pagefoot($pdf, $outputlangs, 'ORDER_FREE_TEXT', $this->emetteur, $this->marge_basse, $this->marge_gauche, $this->page_hauteur, $object, $showdetails, 1, $this->page_largeur, $this->watermark);
+
+		// Texte libre (« Mention complémentaire sur les commandes ») affiché dans la
+		// marge basse, sous les informations de l'entreprise.
+		if (!$hidefreetext) {
+			$this->_printFreeTextInBottomMargin($pdf, $object, $outputlangs);
+		}
+
+		return $result;
+	}
+
+	/**
+	 *  Print ORDER_FREE_TEXT inside the bottom margin, under the company footer lines.
+	 *
+	 *  @param  TCPDF       $pdf            Object PDF
+	 *  @param  Commande    $object         Object order
+	 *  @param  Translate   $outputlangs    Langs object
+	 *  @return void
+	 */
+	protected function _printFreeTextInBottomMargin(&$pdf, $object, $outputlangs)
+	{
+		$freetext = getDolGlobalString('ORDER_FREE_TEXT');
+		if (empty($freetext)) {
+			return;
+		}
+
+		$substitutionarray = pdf_getSubstitutionArray($outputlangs, null, $object);
+		$substitutionarray['__FROM_NAME__'] = $this->emetteur->name;
+		$substitutionarray['__FROM_EMAIL__'] = $this->emetteur->email;
+		complete_substitutions_array($substitutionarray, $outputlangs, $object);
+		$freetext = make_substitutions($freetext, $substitutionarray, $outputlangs);
+		$freetext = $outputlangs->convToOutputCharset($freetext);
+		if (!dol_textishtml($freetext)) {
+			$freetext = dol_nl2br(dol_escape_htmltag($freetext, 0, 1));
+		}
+
+		// Sauvegarde de l'état (saut de page auto, police, couleur)
+		$autopagebreak = $pdf->getAutoPageBreak();
+		$breakmargin = $pdf->getBreakMargin();
+		$pdf->SetAutoPageBreak(false, 0);
+
+		$default_font_size = pdf_getPDFFontSize($outputlangs);
+		$pdf->SetFont('', '', $default_font_size - 3);
+		$pdf->SetTextColor(0, 0, 0);
+
+		// Juste sous la dernière ligne du pied de page (qui se termine au début de la marge basse)
+		$posy = $this->page_hauteur - $this->marge_basse + 1;
+		$width = $this->page_largeur - $this->marge_gauche - $this->marge_droite;
+		$pdf->writeHTMLCell($width, 0, $this->marge_gauche, $posy, $freetext, 0, 1, false, true, 'C', true);
+
+		$pdf->SetAutoPageBreak($autopagebreak, $breakmargin);
 	}
 
 
